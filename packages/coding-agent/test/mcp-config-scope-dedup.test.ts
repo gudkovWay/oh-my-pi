@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { loadAllMCPConfigs } from "@oh-my-pi/pi-coding-agent/mcp/config";
+import { clearCache as clearFsCache } from "@oh-my-pi/pi-coding-agent/capability/fs";
 import "@oh-my-pi/pi-coding-agent/discovery";
 import { useMcpConfigFixture } from "./helpers/Ucodingagen29";
 import { TempDir } from "@oh-my-pi/pi-utils";
@@ -81,5 +82,65 @@ describe("MCP scope filtering precedes connection-equivalence deduplication", ()
 
 		const diskOnly = await loadAllMCPConfigs(dirs.project, { filterExa: false });
 		expect(diskOnly.configs.extensionserver).toBeUndefined();
+	});
+
+	test("repository root restrictions cover linked worktrees but exclude other and non-repositories", async () => {
+		const git = async (cwd: string, ...args: string[]) => {
+			const child = Bun.spawn(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe" });
+			const error = await new Response(child.stderr).text();
+			expect(await child.exited, error).toBe(0);
+		};
+		const tempRoot = path.dirname(dirs.project);
+		await fs.mkdir(dirs.project, { recursive: true });
+		await git(dirs.project, "init", "-q");
+		await git(
+			dirs.project,
+			"-c",
+			"user.name=Test",
+			"-c",
+			"user.email=test@example.invalid",
+			"-c",
+			"core.hooksPath=/dev/null",
+			"commit",
+			"--allow-empty",
+			"-qm",
+			"fixture",
+		);
+		const linked = path.join(tempRoot, "linked");
+		await git(dirs.project, "worktree", "add", "-qb", "DEV-capitalism-slave-mcp-fixture", linked);
+		await fs.mkdir(path.join(linked, "subdir"));
+		await writeMcpJson(dirs.agent, {
+			linear: { type: "http", url: "https://linear.example/mcp", repositoryRoots: [dirs.project] },
+		});
+		for (const cwd of [dirs.project, linked, path.join(linked, "subdir")]) {
+			clearFsCache();
+			const loaded = await loadAllMCPConfigs(cwd, { filterExa: false });
+			expect(loaded.configs.linear).toMatchObject({ url: "https://linear.example/mcp" });
+		}
+		const unrelated = path.join(tempRoot, "other", path.basename(dirs.project));
+		await fs.mkdir(unrelated, { recursive: true });
+		await git(unrelated, "init", "-q");
+		for (const cwd of [unrelated, tempRoot]) {
+			clearFsCache();
+			const loaded = await loadAllMCPConfigs(cwd, { filterExa: false });
+			expect(loaded.configs.linear).toBeUndefined();
+		}
+	});
+
+	test("invalid repository root restrictions fail closed even with force-enable", async () => {
+		await fs.mkdir(dirs.project, { recursive: true });
+		await fs.mkdir(dirs.agent, { recursive: true });
+		for (const roots of [[], ["."], ["*"], "anywhere", [dirs.project, 42]]) {
+			clearFsCache();
+			await fs.writeFile(
+				path.join(dirs.agent, "mcp.json"),
+				JSON.stringify({
+					enabledServers: ["linear"],
+					mcpServers: { linear: { type: "http", url: "https://linear.example/mcp", repositoryRoots: roots } },
+				}),
+			);
+			const loaded = await loadAllMCPConfigs(dirs.project, { filterExa: false });
+			expect(loaded.configs.linear).toBeUndefined();
+		}
 	});
 });
