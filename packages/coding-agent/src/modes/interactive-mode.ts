@@ -397,7 +397,6 @@ import {
 	type ToolActivityMode,
 	usageItems,
 } from "./settings";
-import { pickTableChart } from "../auto-graph/planner";
 import { hasNativeJudge } from "../judgment";
 import { setTableCharts } from "../session/transcript/table-chart";
 import {
@@ -2848,9 +2847,6 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.composer.warmAutocomplete();
 			this.session.prewarmModelConnection();
 			if (!$env.PI_NO_TITLE && !this.sessionManager.getSessionName()) this.#inputController.prewarmTinyTitleModel();
-			this.#selectorController
-				.warmModelPicker(this.#dialogLifetime.signal)
-				.catch(error => logger.warn("Model picker prewarm failed", { error: String(error) }));
 		};
 		this.#cancelStartupBackground = cancel;
 		timer = setTimeout(run, STARTUP_BACKGROUND_QUIET_MS).unref();
@@ -3822,11 +3818,16 @@ export class InteractiveMode implements InteractiveModeContext {
 			setTableCharts(mode);
 			return;
 		}
-		setTableCharts("smart", request =>
-			mode === "auto" && !hasNativeJudge(this.settings, this.session.modelRegistry, this.session.model)
-				? undefined
-				: pickTableChart(request, this.session.tableChartJudge()),
-		);
+		setTableCharts("smart", request => {
+			if (mode === "auto" && !hasNativeJudge(this.settings, this.session.modelRegistry, this.session.model)) {
+				return undefined;
+			}
+			const session = this.session;
+			const judge = session.tableChartJudge();
+			return import("../auto-graph/planner").then(({ pickTableChart }) =>
+				this.session === session ? pickTableChart(request, judge) : null,
+			);
+		});
 	}
 
 	#syncTranscriptDisplaySettings(): void {
@@ -4233,7 +4234,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	#viewingLineage(): string[] | undefined {
 		const id = this.focusedAgentId;
 		if (!id) return undefined;
-		const registry = AgentRegistry.global();
+		const registry = this.#agentRegistry ?? AgentRegistry.global();
 		const lineage = [id];
 		for (
 			let parent = registry.get(id)?.parentId;
@@ -4250,7 +4251,7 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	/** Refresh the running-subagents badge and (locally) the subagent-tree spend; true when anything changed. */
 	syncRunningSubagentBadge(): boolean {
-		const registry = getRunningSubagentBadgeRegistry(this.collabGuest, AgentRegistry.global());
+		const registry = getRunningSubagentBadgeRegistry(this.collabGuest, this.#agentRegistry ?? AgentRegistry.global());
 		if (this.#agentRegistrySubscriptionTarget !== registry) {
 			this.#agentRegistryUnsubscribe?.();
 			this.#agentRegistrySubscriptionTarget = registry;
@@ -6773,7 +6774,24 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.isInitialized = false;
 	}
 
+	#hostExitHandler: ((code: number) => void | Promise<void>) | undefined;
+	#agentRegistry: AgentRegistry | undefined;
+
+	/** Bind a per-session agent registry for sessions hosted inside a shared multi-session host. */
+	setAgentRegistry(registry: AgentRegistry | undefined): void {
+		this.#agentRegistry = registry;
+	}
+
+	/** Override process-wide exit for sessions hosted inside a shared multi-session host. */
+	setHostExitHandler(handler: ((code: number) => void | Promise<void>) | undefined): void {
+		this.#hostExitHandler = handler;
+	}
+
 	async #quitHostOwned(code: number): Promise<void> {
+		if (this.#hostExitHandler) {
+			await this.#hostExitHandler(code);
+			return;
+		}
 		try {
 			await postmortem.quit(code);
 		} catch {

@@ -126,7 +126,10 @@ import {
 	type LoadedCustomCommand,
 	loadCustomCommands as loadCustomCommandsInternal,
 } from "./extensibility/custom-commands";
-import { createAnnotationsAPI } from "./extensibility/custom-commands/bundled/annotate/api";
+import type {
+	AnnotationContext,
+	createAnnotationsAPI as CreateAnnotationsAPIFn,
+} from "./extensibility/custom-commands/bundled/annotate/api";
 import { discoverCustomToolPaths, loadCustomTools, type ToolPathWithSource } from "./extensibility/custom-tools";
 import type {
 	CustomTool,
@@ -2978,7 +2981,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		const ref = registeredAgentRef;
 		if (!ref || agentRegistry.get(resolvedAgentId) !== ref) return;
 		if (ref.status === "parked" || (ref.status === "aborted" && !ref.session)) return;
-		if (AgentLifecycleManager.global().isParking(resolvedAgentId, ref)) return;
+		if (!options.agentRegistry && AgentLifecycleManager.global().isParking(resolvedAgentId, ref)) return;
 		agentRegistry.unregister(resolvedAgentId, ref);
 	};
 	const evalKernelOwnerId = `agent-session:${Snowflake.next()}`;
@@ -4379,7 +4382,18 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				depth: taskDepth,
 				...(options.parentAgentId ? { parentId: options.parentAgentId } : {}),
 			}),
-			createAnnotationsAPI,
+			((getContext: () => AnnotationContext, sendUserMessage) => ({
+				async submit(request) {
+					const ctx = getContext();
+					const { createAnnotationsAPI } = await import("./extensibility/custom-commands/bundled/annotate/api");
+					return createAnnotationsAPI(() => ctx, sendUserMessage).submit(request);
+				},
+				async open(request) {
+					const ctx = getContext();
+					const { createAnnotationsAPI } = await import("./extensibility/custom-commands/bundled/annotate/api");
+					return createAnnotationsAPI(() => ctx, sendUserMessage).open(request);
+				},
+			})) as typeof CreateAnnotationsAPIFn,
 		);
 		// A dialog waits for the user, not the agent: the session lets the display sleep while one is open.
 		const trackUserWait: UserWaitTracker = dialog => (hasSession ? session.waitForUser(dialog) : dialog());
@@ -6924,7 +6938,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 							getActiveModelString,
 						};
 						await vibeRegistry.suspendScope(vibeRegistry.ownerScope(vibeParentSession), scopedAsyncJobManager);
-						await AgentLifecycleManager.global().dispose();
+						if (bindsProcessState && !options.agentRegistry) {
+							await AgentLifecycleManager.global().dispose();
+						}
 					}
 					await originalDispose(disposeOptions);
 				} finally {

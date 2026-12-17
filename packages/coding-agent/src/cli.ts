@@ -694,6 +694,12 @@ export async function runCli(argv: string[]): Promise<void> {
 		return;
 	}
 
+	if (resolvedArgv[0] === "host-serve") {
+		const { runHostServer } = await import("./host/server");
+		await runHostServer(resolvedArgv.slice(1));
+		return;
+	}
+
 	try {
 		const { run } = await import("@oh-my-pi/pi-utils/cli");
 		// --help and --version are handled by run() directly; --license returned above.

@@ -1,0 +1,18 @@
+[package]
+name = "omp-client"
+version = "0.1.0"
+edition = "2021"
+description = "Thin zero-bloat PTY proxy client for the shared OMP multi-session host"
+
+# Keep standalone so building the thin client takes <2s and pulls zero Bun/JS/native crates.
+[workspace]
+
+[dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
