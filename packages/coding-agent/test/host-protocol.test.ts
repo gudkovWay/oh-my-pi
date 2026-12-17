@@ -248,4 +248,43 @@ describe("SocketTerminalBridge & native blob durability", () => {
 			fs.rmSync(tmpDir, { recursive: true, force: true });
 		}
 	});
+
+	it("accepts Tern hosted flags and wires appendSystemPrompt, serviceTier, and noPrewalk", async () => {
+		const { validateHostedLaunch, resolveHostedSessionArgs } = await import("../src/host/server");
+		const { HOST_PROTOCOL_VERSION } = await import("../src/host/protocol");
+		const ternPrompt = "You are running inside Tern, a terminal multiplexer.";
+		const res = validateHostedLaunch({
+			v: HOST_PROTOCOL_VERSION,
+			cwd: os.tmpdir(),
+			cols: 120,
+			rows: 40,
+			args: [
+				"--append-system-prompt",
+				ternPrompt,
+				"--model=openai-codex/gpt-6.3-astra",
+				"--thinking=high",
+				"--service-tier=none",
+				"--no-prewalk",
+			],
+			env: {},
+		});
+		expect(res.ok).toBe(true);
+		if (!res.ok) return;
+		const sessionArgs = await resolveHostedSessionArgs(res.launch.parsed, res.launch.cwd);
+		expect(sessionArgs.modelPattern).toBe("openai-codex/gpt-6.3-astra");
+		expect(sessionArgs.thinkingLevel).toBe("high");
+		expect(sessionArgs.openAIServiceTier).toBeNull();
+		expect(sessionArgs.appendSystemPrompt).toBe(ternPrompt);
+		expect(sessionArgs.suppressAutoPrewalk).toBe(true);
+
+		const rejected = validateHostedLaunch({
+			v: HOST_PROTOCOL_VERSION,
+			cwd: os.tmpdir(),
+			cols: 120,
+			rows: 40,
+			args: ["--no-tools"],
+			env: {},
+		});
+		expect(rejected.ok).toBe(false);
+	});
 });

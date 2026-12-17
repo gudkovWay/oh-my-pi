@@ -3,7 +3,9 @@ import * as net from "node:net";
 import * as path from "node:path";
 import { logger, VERSION } from "@oh-my-pi/pi-utils";
 import { type Args, parseArgs } from "../cli/args";
+import { serviceTierSettingToTier } from "../config/service-tier";
 import { Settings } from "../config/settings";
+import { resolvePromptInput } from "../system-prompt";
 import {
 	cfgAutocompleteMaxVisible,
 	cfgComposerShape,
@@ -43,6 +45,9 @@ const ALLOWED_HOSTED_ARG_KEYS = new Set<string>([
 	"noSession",
 	"model",
 	"thinking",
+	"serviceTier",
+	"appendSystemPrompt",
+	"noPrewalk",
 	"continue",
 	"resume",
 	"restore",
@@ -69,7 +74,9 @@ interface ValidatedHostedLaunch {
 }
 
 /** Validate HELLO payload & CLI args strictly BEFORE sending TAG_ACCEPT. */
-function validateHostedLaunch(hello: HostHelloPayload): { ok: true; launch: ValidatedHostedLaunch } | { ok: false; reason: string } {
+export function validateHostedLaunch(
+	hello: HostHelloPayload,
+): { ok: true; launch: ValidatedHostedLaunch } | { ok: false; reason: string } {
 	if (hello.v !== HOST_PROTOCOL_VERSION) {
 		return { ok: false, reason: `protocol version mismatch (${hello.v} != ${HOST_PROTOCOL_VERSION})` };
 	}
@@ -115,6 +122,38 @@ function validateHostedLaunch(hello: HostHelloPayload): { ok: true; launch: Vali
 interface HostedConnection {
 	readonly id: number;
 	dispose: () => Promise<void>;
+}
+
+export async function resolveHostedSessionArgs(
+	parsed: Args,
+	sessionCwd: string,
+): Promise<{
+	modelPattern?: string;
+	thinkingLevel?: Args["thinking"];
+	openAIServiceTier?: ReturnType<typeof serviceTierSettingToTier> | null;
+	appendSystemPrompt?: string;
+	suppressAutoPrewalk?: boolean;
+}> {
+	let appendSystemPrompt: string | undefined;
+	if (parsed.appendSystemPrompt) {
+		let source = parsed.appendSystemPrompt;
+		if (!source.includes("\n") && !path.isAbsolute(source)) {
+			const candidate = path.resolve(sessionCwd, source);
+			try {
+				if (fs.statSync(candidate).isFile()) source = candidate;
+			} catch {}
+		}
+		appendSystemPrompt = await resolvePromptInput(source, "append system prompt", { expandAtImports: true });
+	}
+	return {
+		...(parsed.model ? { modelPattern: parsed.model } : {}),
+		...(parsed.thinking ? { thinkingLevel: parsed.thinking } : {}),
+		...(parsed.serviceTier !== undefined
+			? { openAIServiceTier: serviceTierSettingToTier(parsed.serviceTier) ?? null }
+			: {}),
+		...(appendSystemPrompt ? { appendSystemPrompt } : {}),
+		...(parsed.noPrewalk ? { suppressAutoPrewalk: true } : {}),
+	};
 }
 
 /**
@@ -327,6 +366,7 @@ export async function runHostServer(argv: string[]): Promise<void> {
 					});
 				}
 				const sessionSettings = await baseSettings.cloneForCwd(sessionCwd);
+				const hostedArgs = await resolveHostedSessionArgs(parsed, sessionCwd);
 				const result = await createAgentSession({
 					cwd: sessionCwd,
 					settings: sessionSettings,
@@ -337,8 +377,7 @@ export async function runHostServer(argv: string[]): Promise<void> {
 					bindProcessState: false,
 					hasUI: true,
 					tuiTranscript: true,
-					...(parsed.model ? { modelPattern: parsed.model } : {}),
-					...(parsed.thinking ? { thinkingLevel: parsed.thinking } : {}),
+					...hostedArgs,
 				});
 
 				if (disposed) {
