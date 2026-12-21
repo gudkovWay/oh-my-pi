@@ -16,6 +16,8 @@
 //! best candidate among every prefix match is exact up to the case channel.
 #![allow(clippy::suboptimal_flops, reason = "`mul_add` is a slow libm call on x86-64 without FMA")]
 
+use std::sync::Arc;
+
 use super::{
 	hygiene::{for_each_neighbour, for_each_slip},
 	structures::{FastMap, Fenwick, Followers, IdTable, MaxTree},
@@ -186,10 +188,10 @@ impl Session {
 	}
 }
 
-/// The learned model plus its static web prior.
+/// The learned model plus its shared web prior.
 pub struct Model {
 	pub params:     Params,
-	pub web:        &'static WebPrior,
+	pub web:        Arc<WebPrior>,
 	pub vocab:      Vocab,
 	/// Weighted history count per id.
 	pub count:      Vec<f32>,
@@ -238,14 +240,14 @@ struct LearnScratch {
 
 impl Model {
 	/// Fresh model: the web vocabulary plus the sentence-start word.
-	pub fn new(params: Params, web: &'static WebPrior) -> Self {
+	pub fn new(params: Params, web: Arc<WebPrior>) -> Self {
 		Self::with_words(params, web, Vec::new())
 	}
 
 	/// Model with no learned state whose sorted base holds the web
 	/// vocabulary, the sentence-start word, and `extra` (any order, repeats
 	/// allowed).
-	pub fn with_words(params: Params, web: &'static WebPrior, mut extra: Vec<&str>) -> Self {
+	pub fn with_words(params: Params, web: Arc<WebPrior>, mut extra: Vec<&str>) -> Self {
 		extra.push(BOS);
 		extra.retain(|word| web.words.find(word).is_none());
 		extra.sort_unstable();
@@ -519,7 +521,7 @@ impl Model {
 		let mut best = id;
 		let mut best_score = 0.0f64;
 		let (vocab, raws, web_id, flags, web) =
-			(&self.vocab, &self.raw, &self.web_id, &self.flags, self.web);
+			(&self.vocab, &self.raw, &self.web_id, &self.flags, &*self.web);
 		for_each_neighbour(word, chars, buf, |candidate| {
 			let Some(other) = vocab.find(candidate) else {
 				return;

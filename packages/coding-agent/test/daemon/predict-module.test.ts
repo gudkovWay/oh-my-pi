@@ -219,4 +219,19 @@ describe("daemon predict module", () => {
 			expect(await call(reopened, "sync", {})).toEqual({ ingested: 0 });
 		},
 	);
+
+	it("`stop` explicitly closes every opened TextPredictor to release worker threads and model memory", async () => {
+		const dir = await agentDir("close-on-stop", ZQORBIT_PROMPTS);
+		const unit = await openUnit(dir);
+		const closeSpy = vi.spyOn(TextPredictor.prototype, "close");
+		expect(await suggestion(unit)).toBe("orbit");
+
+		await unit.stop("idle");
+		open.splice(open.indexOf(unit), 1);
+		expect(closeSpy).toHaveBeenCalledTimes(1);
+
+		// Repeated stop is idempotent and does not re-close.
+		await unit.stop("idle");
+		expect(closeSpy).toHaveBeenCalledTimes(1);
+	});
 });

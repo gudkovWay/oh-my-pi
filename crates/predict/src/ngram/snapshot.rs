@@ -15,7 +15,7 @@
 //! u32 prompts   { u32 n, n × u32 word }                        (session cache, oldest first)
 //! ```
 
-use std::io::Write;
+use std::{io::Write, sync::Arc};
 
 use anyhow::{Context, bail, ensure};
 
@@ -251,7 +251,7 @@ pub fn encode(model: &Model) -> anyhow::Result<Vec<u8>> {
 ///
 /// # Errors
 /// Returns an error for an unknown magic or version, or a corrupt payload.
-pub fn decode(bytes: &[u8], params: Params, web: &'static WebPrior) -> anyhow::Result<Model> {
+pub fn decode(bytes: &[u8], params: Params, web: Arc<WebPrior>) -> anyhow::Result<Model> {
 	ensure!(bytes.len() >= 12 && &bytes[..8] == MAGIC, "not an n-gram snapshot");
 	let version = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
 	ensure!(

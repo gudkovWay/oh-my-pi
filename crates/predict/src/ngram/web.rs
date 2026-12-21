@@ -9,7 +9,7 @@
 //! `bun crates/predict/scripts/build-web-prior.ts` after changing the
 //! inputs or the vocabulary size. It is decoded once per process.
 
-use std::sync::LazyLock;
+use std::sync::{Arc, Mutex, Weak};
 
 use anyhow::{Context, bail, ensure};
 
@@ -350,19 +350,40 @@ impl WebPrior {
 	}
 }
 
-/// The process-wide web prior, decoded on first use.
+/// Process-wide cache of the decoded web prior. Held weakly so the ~9.6 MiB
+/// tables are freed automatically once the last [`super::model::Model`] drops,
+/// and reloaded transparently when a new predictor opens.
+static PRIOR: Mutex<Weak<WebPrior>> = Mutex::new(Weak::new());
+
+/// The process-wide web prior, decoded on first use and shared while any
+/// engine holds a reference.
 ///
 /// # Errors
 /// Returns an error when the embedded artifact is corrupt (a build defect).
-pub fn web_prior() -> anyhow::Result<&'static WebPrior> {
-	static PRIOR: LazyLock<Result<WebPrior, String>> =
-		LazyLock::new(|| WebPrior::decode(ARTIFACT).map_err(|error| format!("{error:#}")));
-	PRIOR.as_ref().map_err(|error| anyhow::anyhow!("{error}"))
+pub fn web_prior() -> anyhow::Result<Arc<WebPrior>> {
+	let mut guard = PRIOR
+		.lock()
+		.unwrap_or_else(std::sync::PoisonError::into_inner);
+	if let Some(prior) = guard.upgrade() {
+		return Ok(prior);
+	}
+	let prior = Arc::new(WebPrior::decode(ARTIFACT)?);
+	*guard = Arc::downgrade(&prior);
+	Ok(prior)
+}
+
+#[cfg(test)]
+pub fn is_loaded() -> bool {
+	PRIOR
+		.lock()
+		.unwrap_or_else(std::sync::PoisonError::into_inner)
+		.upgrade()
+		.is_some()
 }
 
 #[cfg(test)]
 mod tests {
-	use super::SortedWords;
+	use super::{SortedWords, is_loaded, web_prior};
 
 	#[test]
 	fn word_list_preserves_cr_and_unterminated_last_word() {
@@ -372,5 +393,20 @@ mod tests {
 		assert_eq!(words.get(2), "終");
 		assert_eq!(SortedWords::parse(b"", 0).unwrap().len(), 0);
 		assert_eq!(SortedWords::parse(b"a\n", 1).unwrap().len(), 1);
+	}
+
+	#[test]
+	fn web_prior_evicts_when_last_reference_drops_and_reloads() {
+		let first = web_prior().expect("decode web prior");
+		let weak = std::sync::Arc::downgrade(&first);
+		let second = web_prior().expect("reuse cached web prior");
+		assert!(std::sync::Arc::ptr_eq(&first, &second));
+		assert!(is_loaded());
+		drop(first);
+		assert!(weak.upgrade().is_some());
+		drop(second);
+		assert!(weak.upgrade().is_none());
+		let third = web_prior().expect("reload web prior");
+		assert!(third.len() > 100_000);
 	}
 }

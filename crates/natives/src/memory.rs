@@ -50,6 +50,42 @@ impl Drop for NativeWork {
 	}
 }
 
+/// Immediately return unused allocator pages to the OS on glibc Linux.
+#[inline]
+#[cfg_attr(
+	not(all(target_os = "linux", target_env = "gnu")),
+	expect(clippy::missing_const_for_fn, reason = "only the glibc build calls into the allocator")
+)]
+pub fn trim_now() {
+	#[cfg(all(target_os = "linux", target_env = "gnu"))]
+	allocator::release_unused_pages();
+}
+
+/// Apply process-local allocator and THP limits for long-lived daemon processes.
+///
+/// Child processes spawned through `spawn_raw` and `pty::unix::spawn` reset
+/// `PR_SET_THP_DISABLE` in `pre_exec` so user shells and compilers keep system
+/// THP behavior.
+#[cfg_attr(
+	not(target_os = "linux"),
+	expect(clippy::missing_const_for_fn, reason = "only Linux configures glibc arenas and THP")
+)]
+pub fn configure_daemon_memory() {
+	#[cfg(all(target_os = "linux", target_env = "gnu"))]
+	// SAFETY: `mallopt(M_ARENA_MAX, 2)` is a documented glibc allocator tuning
+	// call safe to invoke at daemon startup before multi-threaded fan-out.
+	unsafe {
+		libc::mallopt(libc::M_ARENA_MAX, 2);
+	}
+	#[cfg(target_os = "linux")]
+	// SAFETY: `PR_SET_THP_DISABLE` is a process-local kernel flag that prevents
+	// 2 MiB transparent huge page rounding on sparse daemon heap/glibc arenas.
+	unsafe {
+		libc::prctl(libc::PR_SET_THP_DISABLE, 1, 0, 0, 0);
+	}
+	trim_now();
+}
+
 /// Report memory freed outside a running job, so the trimmer returns its pages
 /// after the next quiet period.
 #[inline]
@@ -229,7 +265,7 @@ mod allocator {
 	}
 
 	#[cfg(all(target_os = "linux", target_env = "gnu"))]
-	fn release_unused_pages() {
+	pub(super) fn release_unused_pages() {
 		// SAFETY: malloc_trim is thread-safe, accepts any padding size, and only
 		// releases free allocator pages; live allocations remain valid.
 		unsafe {

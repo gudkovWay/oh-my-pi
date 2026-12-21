@@ -82,6 +82,7 @@ impl TextPredictor {
 					job(&mut engine);
 				}
 				drop(engine);
+				crate::memory::trim_now();
 				drop(exit_signal);
 			})
 			.map_err(|error| {
@@ -194,5 +195,39 @@ impl TextPredictor {
 	#[napi]
 	pub async fn persist(&self) -> Result<()> {
 		self.run(|engine| engine.persist()).await
+	}
+}
+
+impl Drop for TextPredictor {
+	fn drop(&mut self) {
+		drop(self.jobs.get_mut().take());
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{TextPredictor, TextPredictorOptions};
+
+	#[tokio::test]
+	async fn close_stops_worker_thread_and_is_idempotent() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let predictor = TextPredictor::new(TextPredictorOptions {
+			method:         "ngram".to_owned(),
+			state_dir:      dir.path().to_string_lossy().into_owned(),
+			model_dir:      None,
+			show_threshold: None,
+		})
+		.expect("spawn predictor");
+
+		predictor.ready().await.expect("engine ready");
+		assert!(predictor.thread.lock().is_some());
+
+		predictor.close().await.expect("first close");
+		assert!(predictor.jobs.lock().is_none());
+		assert!(predictor.thread.lock().is_none());
+
+		// Repeated close is a no-op and subsequent calls fail fast.
+		predictor.close().await.expect("second close");
+		assert!(predictor.ready().await.is_err());
 	}
 }
