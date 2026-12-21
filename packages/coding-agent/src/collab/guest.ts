@@ -58,6 +58,7 @@ export const COLLAB_GUEST_ALLOWED_COMMANDS: Record<string, true> = {
 	open: true,
 	help: true,
 	hotkeys: true,
+	inspect: true,
 	theme: true,
 	settings: true,
 	leave: true,
