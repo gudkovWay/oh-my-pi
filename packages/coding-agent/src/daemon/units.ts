@@ -21,7 +21,16 @@ import { resolveDaemonSpawnOptions } from "../launch/spawn-options";
 import { TerminalLines } from "../launch/terminal-lines";
 import { TerminalReplay, type TerminalReplayRead } from "../launch/terminal-output";
 import { adoptChild, isSameProcess, processStartTime, spawnManagedChild } from "./children";
-import type { DaemonModule, ManagedChild, ModuleClient, ModuleContext, ModuleTunnel, ModuleUnit } from "./module";
+import {
+	type DaemonModule,
+	type DaemonModuleEntry,
+	isLazyDaemonModule,
+	type ManagedChild,
+	type ModuleClient,
+	type ModuleContext,
+	type ModuleTunnel,
+	type ModuleUnit,
+} from "./module";
 import { moduleStateDir, unitLogDir } from "./paths";
 import {
 	DAEMON_OUTPUT_PATTERN_FLAGS,
@@ -92,7 +101,7 @@ export interface UnitConnection {
 
 export interface UnitTableOptions {
 	store: DaemonStore;
-	modules: readonly DaemonModule[];
+	modules: readonly DaemonModuleEntry[];
 	/** Started from a re-exec: restore `survive: "exec"` units and hold idle timers for the grace period. */
 	resumed: boolean;
 	/** How long dropped and restored leases are waited for before idle timers resume (`DAEMON_RESUME_LEASE_GRACE_MS` by default). */
@@ -491,7 +500,9 @@ function defaultProcPolicy(proc: ProcSpec, hold: UnitPolicy["hold"] | undefined)
 /** The unit table of one daemon process. */
 export class UnitTable {
 	readonly #store: DaemonStore;
+	readonly #moduleSpecs = new Map<string, DaemonModuleEntry>();
 	readonly #modules = new Map<string, DaemonModule>();
+	readonly #loadingModules = new Map<string, Promise<DaemonModule>>();
 	readonly #contexts = new Map<string, ModuleContext>();
 	readonly #resumed: boolean;
 	readonly #leaseGraceMs: number;
@@ -519,13 +530,16 @@ export class UnitTable {
 		this.#resumed = options.resumed;
 		this.#leaseGraceMs = options.leaseGraceMs;
 		this.#onLivenessChange = options.onLivenessChange;
-		for (const module of options.modules) this.#modules.set(module.kind, module);
+		for (const module of options.modules) {
+			this.#moduleSpecs.set(module.kind, module);
+			if (!isLazyDaemonModule(module)) this.#modules.set(module.kind, module);
+		}
 	}
 
 	/** Module kind -> protocol version, for the welcome. */
 	caps(): Record<string, number> {
 		const caps: Record<string, number> = {};
-		for (const [kind, module] of this.#modules) caps[kind] = module.version;
+		for (const [kind, module] of this.#moduleSpecs) caps[kind] = module.version;
 		return caps;
 	}
 
@@ -538,7 +552,31 @@ export class UnitTable {
 		return undefined;
 	}
 
-	/** Initialize every module; a module whose init throws is logged and left serving without it. */
+	/** Resolve and initialize a module (loading lazily on first demand when registered via {@link LazyDaemonModule}). */
+	async #ensureModule(kind: string): Promise<DaemonModule | undefined> {
+		const loaded = this.#modules.get(kind);
+		if (loaded) return loaded;
+		const spec = this.#moduleSpecs.get(kind);
+		if (!spec || !isLazyDaemonModule(spec)) return undefined;
+		const inFlight = this.#loadingModules.get(kind);
+		if (inFlight) return inFlight;
+		const pending = (async () => {
+			const module = await spec.load();
+			try {
+				await module.init?.(this.#context(module));
+			} catch (error) {
+				logger.error("Daemon module init failed", { kind: module.kind, error: errorMessage(error) });
+			}
+			this.#modules.set(kind, module);
+			return module;
+		})().finally(() => {
+			this.#loadingModules.delete(kind);
+		});
+		this.#loadingModules.set(kind, pending);
+		return pending;
+	}
+
+	/** Initialize every eagerly registered module; a module whose init throws is logged and left serving without it. */
 	async #initModules(): Promise<void> {
 		for (const module of this.#modules.values()) {
 			try {
@@ -884,7 +922,7 @@ export class UnitTable {
 	}
 
 	async call(connection: UnitConnection, operation: Op<"call">): Promise<DaemonResults["call"]> {
-		const module = this.#modules.get(operation.module);
+		const module = await this.#ensureModule(operation.module);
 		if (!module?.call) throw new Error(`Daemon module ${operation.module} has no calls`);
 		let target: { snapshot: UnitSnapshot; unit: ModuleUnit } | undefined;
 		let entry: UnitEntry | undefined;
@@ -1398,7 +1436,7 @@ export class UnitTable {
 				? this.#createProc(request, existing)
 				: this.#adoptProc(request, request.adopt, existing);
 		}
-		const module = this.#modules.get(request.kind);
+		const module = await this.#ensureModule(request.kind);
 		if (!module) throw new Error(`Unknown daemon unit kind ${request.kind}`);
 		if (existing && !isTerminal(existing.snapshot.state)) await this.#stopEntry(existing, 2_000, "replaced");
 		if (existing) this.#removeEntry(existing);
@@ -2442,13 +2480,16 @@ export class UnitTable {
 		const survive = stored.policy.survive;
 
 		if (stored.kind !== "proc") {
-			const module = this.#modules.get(stored.kind);
-			const restorable =
+			const canRestore =
 				wasLive &&
-				module?.restore !== undefined &&
 				stored.moduleState !== undefined &&
 				(survive === "detached" || (survive === "exec" && this.#resumed));
-			if (!module || !restorable) {
+			if (!canRestore) {
+				this.#store.deleteUnit(stored.id);
+				return;
+			}
+			const module = await this.#ensureModule(stored.kind);
+			if (!module?.restore) {
 				this.#store.deleteUnit(stored.id);
 				return;
 			}

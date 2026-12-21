@@ -157,3 +157,21 @@ export interface DaemonModule {
 	/** Daemon is stopping or being replaced. */
 	dispose?(): Promise<void>;
 }
+
+/** Descriptor for an in-daemon module imported lazily on first `open`, `call`, or `restore`. */
+export interface LazyDaemonModule {
+	/** Unit kind and `call` module name. */
+	readonly kind: string;
+	/** Advertised in `DaemonWelcome.caps`; must match the loaded module's `version`. */
+	readonly version: number;
+	/** Dynamically import and return the module implementation. */
+	load(): Promise<DaemonModule>;
+}
+
+/** Either an eagerly loaded module or a lazy descriptor. */
+export type DaemonModuleEntry = DaemonModule | LazyDaemonModule;
+
+/** Type guard distinguishing a {@link LazyDaemonModule} descriptor from a loaded {@link DaemonModule}. */
+export function isLazyDaemonModule(entry: DaemonModuleEntry): entry is LazyDaemonModule {
+	return "load" in entry && typeof entry.load === "function";
+}
