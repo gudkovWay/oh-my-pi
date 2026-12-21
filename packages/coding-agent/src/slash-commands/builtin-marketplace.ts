@@ -8,7 +8,13 @@ import {
 import type { MarketplaceManager } from "../extensibility/plugins/marketplace/manager";
 import type { InteractiveModeContext } from "../modes/types";
 import { commandConsumed, parseSubcommand, usage } from "./helpers/parse";
-import { clearThen, subcommands } from "./helpers/spec-handlers";
+import {
+	buildSessionReloadReport,
+	formatReloadPluginsReport,
+	type ReloadPluginsReport,
+	snapshotSurfaceNames,
+} from "./helpers/reload-plugins-report";
+import { clearThen, subcommands, thenClear } from "./helpers/spec-handlers";
 import { parseMarketplaceInstallArgs, parsePluginScopeArgs } from "./marketplace-install-parser";
 import type { SlashCommandSpec } from "./types";
 
@@ -29,18 +35,32 @@ async function loadPluginManager() {
  * Extension hooks, tools, and modules are bound once at session creation and
  * are not rebuilt here; changing them requires restarting omp.
  */
-export async function reloadTuiPluginState(ctx: InteractiveModeContext): Promise<void> {
-	const projectPath = await resolveActiveProjectRegistryPath(ctx.sessionManager.getCwd());
+export async function reloadTuiPluginState(ctx: InteractiveModeContext): Promise<ReloadPluginsReport> {
+	const cwd = ctx.sessionManager.getCwd();
+	const beforeSkills = snapshotSurfaceNames(ctx.session.skills);
+	const beforeSlashCommands = snapshotSurfaceNames(ctx.session.slashCommands);
+	const projectPath = await resolveActiveProjectRegistryPath(cwd);
 	clearPluginRootsAndCaches(projectPath ? [projectPath] : undefined);
 	const { refreshAgentDiscovery } = await import("../task");
-	await refreshAgentDiscovery(ctx.sessionManager.getCwd(), ctx.session.effectiveExtensionRoots);
+	const taskAgents = await refreshAgentDiscovery(cwd, ctx.session.effectiveExtensionRoots);
 	await ctx.refreshSkillState();
 	await ctx.refreshSlashCommandState();
 	resetCapabilities();
+	let mcpErrors: Map<string, string> | undefined;
 	if (ctx.mcpManager) {
 		const { MCPCommandController } = await import("../modes/controllers/mcp-command-controller");
-		await new MCPCommandController(ctx).reloadServers();
+		mcpErrors = await new MCPCommandController(ctx).reloadServers({ reportErrors: false });
 	}
+	return buildSessionReloadReport({
+		session: ctx.session,
+		cwd,
+		agentDir: ctx.settings?.getAgentDir?.(),
+		beforeSkills,
+		beforeSlashCommands,
+		taskAgentCount: taskAgents.length,
+		mcpManager: ctx.mcpManager,
+		mcpErrors,
+	});
 }
 
 const QUICK_START = "/marketplace add anthropics/claude-plugins-official";
@@ -357,5 +377,30 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 				return usage(`Plugin error: ${errorMessage(err)}`, runtime);
 			}
 		},
+	},
+	{
+		name: "reload-plugins",
+		icon: "restart",
+		description: "Reload plugin skills, commands, agents, and MCP with detailed delta report (restart for extension hooks/tools)",
+		acpDescription: "Reload plugin skills and commands with detailed report (restart for extension hooks/tools)",
+		handle: async (_command, runtime) => {
+			const beforeSkills = snapshotSurfaceNames(runtime.session.skills);
+			const beforeSlashCommands = snapshotSurfaceNames(runtime.session.slashCommands);
+			await runtime.reloadPlugins();
+			const report = await buildSessionReloadReport({
+				session: runtime.session,
+				cwd: runtime.cwd,
+				agentDir: runtime.settings?.getAgentDir?.(),
+				beforeSkills,
+				beforeSlashCommands,
+				mcpManager: runtime.mcpManager,
+			});
+			await runtime.output(formatReloadPluginsReport(report));
+			return commandConsumed();
+		},
+		handleTui: thenClear(async ctx => {
+			const report = await reloadTuiPluginState(ctx);
+			ctx.showStatus(formatReloadPluginsReport(report));
+		}),
 	},
 ];

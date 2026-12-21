@@ -67,6 +67,7 @@ export interface SlashCommandRuntime {
 	sessionManager: SessionManager;
 	settings: Settings;
 	cwd: string;
+	mcpManager?: MCPManager;
 	/** Cancellation of the host prompt/request, when supported. */
 	signal?: AbortSignal;
 	/** Emit text to the operator. Only the TUI uses the status presentation options. */

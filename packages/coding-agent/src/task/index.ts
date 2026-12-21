@@ -722,8 +722,12 @@ function discoverAgentsForCreate(
 }
 
 /** Rescan one cwd and publish its definitions to existing and future task tools. */
-export async function refreshAgentDiscovery(cwd: string, extensionRoots?: EffectiveExtensionRoots): Promise<void> {
-	await discoverAgentsForCreate(cwd, extensionRoots, true);
+export async function refreshAgentDiscovery(
+	cwd: string,
+	extensionRoots?: EffectiveExtensionRoots,
+): Promise<AgentDefinition[]> {
+	const { agents } = await discoverAgentsForCreate(cwd, extensionRoots, true);
+	return agents;
 }
 
 /** A spawn's `assignment`, labelling and displaying the run: its `task`, or every step as one brief. */

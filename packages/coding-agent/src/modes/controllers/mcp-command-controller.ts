@@ -1113,8 +1113,8 @@ export class MCPCommandController {
 	 * Reconnect every configured MCP server and rebind the session's MCP tools (also used by `/reload keep`).
 	 * Discovery options come from settings so reload honors startup's opt-outs, notably `mcp.enableProjectConfig`.
 	 */
-	async reloadServers(): Promise<void> {
-		if (!this.#ctx.mcpManager) return;
+	async reloadServers(options?: { reportErrors?: boolean }): Promise<Map<string, string>> {
+		if (!this.#ctx.mcpManager) return new Map();
 		const session = this.#ctx.session;
 		const result = await reconnectMCPServers(this.#ctx.mcpManager, session, {
 			enableProjectConfig: cfgMcpEnableProjectConfig.get(this.#ctx.settings),
@@ -1127,7 +1127,10 @@ export class MCPCommandController {
 			allowedServers: cfgMcpAllowedServers.get(this.#ctx.settings),
 			settings: this.#ctx.settings,
 		});
-		this.#showMCPConnectionErrors(result.errors);
+		if (options?.reportErrors !== false) {
+			this.#showMCPConnectionErrors(result.errors);
+		}
+		return result.errors;
 	}
 
 	#reportManager(): MCPManager | undefined {

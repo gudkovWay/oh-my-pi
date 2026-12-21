@@ -277,11 +277,14 @@ function buildTuiSlashCommandRuntime(ctx: InteractiveModeContext, session: Agent
 		sessionManager,
 		settings,
 		cwd: sessionManager.getCwd(),
+		mcpManager: ctx.mcpManager,
 		output: (text, ...status) => ctx.showStatus(text, ...status),
 		warn: text => ctx.showWarning(text),
 		report: (title, text) => ctx.showCommandReport({ title, body: () => reportTextView(text.trim()) }),
 		refreshCommands: () => ctx.refreshSlashCommandState(),
-		reloadPlugins: () => reloadTuiPluginState(ctx),
+		reloadPlugins: async () => {
+			await reloadTuiPluginState(ctx);
+		},
 		notifySessionPinChanged: (sessionId: string, pinned: boolean) => ctx.applySessionPin(sessionId, pinned),
 	};
 }
