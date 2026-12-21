@@ -5,7 +5,14 @@
  * idle exit, and in-place re-exec into a newer client's build on `upgrade`.
  */
 import * as fs from "node:fs/promises";
-import { execReplace, FileLock, type IpcConnection, IpcServer, TouchBroker } from "@oh-my-pi/pi-natives";
+import {
+	__ompConfigureDaemonMemory,
+	execReplace,
+	FileLock,
+	type IpcConnection,
+	IpcServer,
+	TouchBroker,
+} from "@oh-my-pi/pi-natives";
 import { errorMessage, isEnoent, isRecord, logger, postmortem, setProcessName, withTimeout } from "@oh-my-pi/pi-utils";
 import { daemonBuildId } from "./build";
 import { processStartTime } from "./children";
@@ -566,6 +573,7 @@ async function acquireDaemonLock(retryMs: number): Promise<FileLock | undefined>
 
 /** Run the daemon until it goes idle, is shut down, or replaces itself. Returns at once when another daemon holds the lock. */
 export async function startDaemonFromEnvironment(): Promise<void> {
+	__ompConfigureDaemonMemory();
 	const resumed = process.env[DAEMON_RESUME_ENV] !== undefined;
 	delete process.env[DAEMON_RESUME_ENV];
 	await fs.mkdir(daemonDir(), { recursive: true, mode: 0o700 });

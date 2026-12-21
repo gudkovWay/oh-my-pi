@@ -63,6 +63,7 @@ export const VcsJjWorkspace = nativeBindings.VcsJjWorkspace ?? missingNativeClas
 export const VcsRepo = nativeBindings.VcsRepo ?? missingNativeClass("VcsRepo");
 
 // functions
+export const __ompConfigureDaemonMemory = nativeBindings.__ompConfigureDaemonMemory ?? missingNativeExport("__ompConfigureDaemonMemory");
 export const __ompInstallTokioRuntime = nativeBindings.__ompInstallTokioRuntime ?? missingNativeExport("__ompInstallTokioRuntime");
 export const __ompSetGrammarDir = nativeBindings.__ompSetGrammarDir ?? missingNativeExport("__ompSetGrammarDir");
 export const __piNativesBuildVersion = nativeBindings.__piNativesBuildVersion;

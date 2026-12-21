@@ -59,6 +59,12 @@ pub(super) fn spawn(slave: OwnedFd, spawn: &Spawn<'_>) -> io::Result<Child> {
 			if controlling == -1 {
 				return Err(io::Error::last_os_error());
 			}
+			#[cfg(target_os = "linux")]
+			{
+				// Restore default kernel THP behavior so shells and tools
+				// spawned by a THP-disabled daemon keep normal hugepage policy.
+				libc::prctl(libc::PR_SET_THP_DISABLE, 0, 0, 0, 0);
+			}
 			seal.apply();
 			Ok(())
 		});

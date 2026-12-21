@@ -1534,6 +1534,12 @@ export declare class VcsRepo {
 }
 
 /**
+ * Apply process-local allocator and THP tuning for long-lived daemon processes
+ * (`mallopt(M_ARENA_MAX, 2)` and `prctl(PR_SET_THP_DISABLE, 1)` on Linux).
+ */
+export declare function __ompConfigureDaemonMemory(): void
+
+/**
  * Install the bounded Tokio runtime napi-rs adopts for async exports and the
  * bounded Rayon global pool used by native parallel iterators.
  *

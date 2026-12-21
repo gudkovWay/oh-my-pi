@@ -1294,9 +1294,22 @@ pub fn try_register_async_runtime<R: AsyncRuntime>(runtime: R) -> Result<()> {
   ))
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn linux_default_tokio_workers(available: usize, env_override: Option<&str>) -> usize {
+  let max_cores = available.max(1);
+  if let Some(raw) = env_override {
+    if let Ok(parsed) = raw.trim().parse::<usize>() {
+      if parsed > 0 {
+        return parsed.min(max_cores);
+      }
+    }
+  }
+  max_cores.clamp(1, 4)
+}
+
 #[cfg(all(feature = "tokio_rt", not(feature = "noop")))]
 fn create_runtime() -> Runtime {
-  // `RT` is process-global and environment teardown joins its worker threads
+  // Pin the image before starting Tokio workers: shutdown_tokio_runtime waits
   // only for a bounded time (see `shutdown_tokio_runtime`), so a worker that is
   // still busy outlives the teardown and its task wakers keep vtable pointers
   // into this addon's image after Node may have unloaded it. Pin the image first.
@@ -1322,6 +1335,13 @@ fn create_runtime() -> Runtime {
   ))]
   {
     let mut builder = tokio::runtime::Builder::new_multi_thread();
+    #[cfg(target_os = "linux")]
+    {
+      let available = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+      let env_override = std::env::var("OMP_TOKIO_WORKERS").ok();
+      let workers = linux_default_tokio_workers(available, env_override.as_deref());
+      builder.worker_threads(workers).max_blocking_threads(8);
+    }
     builder.enable_all();
     // A Tokio worker polls tasks other threads spawned or woke and may hold a stale memory size.
     #[cfg(all(tokio_unstable, napi_wasi_threads, not(napi_wasi_no_heap_sync)))]
@@ -3673,5 +3693,17 @@ mod tokio_shutdown_tests {
       .build()
       .unwrap();
     outer.block_on(async move { shutdown_tokio_runtime(rt) });
+  }
+
+  #[test]
+  fn linux_default_tokio_workers_clamps_and_honors_env() {
+    assert_eq!(linux_default_tokio_workers(16, None), 4);
+    assert_eq!(linux_default_tokio_workers(2, None), 2);
+    assert_eq!(linux_default_tokio_workers(0, None), 1);
+    assert_eq!(linux_default_tokio_workers(16, Some("2")), 2);
+    assert_eq!(linux_default_tokio_workers(16, Some(" 3 ")), 3);
+    assert_eq!(linux_default_tokio_workers(16, Some("64")), 16);
+    assert_eq!(linux_default_tokio_workers(16, Some("0")), 4);
+    assert_eq!(linux_default_tokio_workers(16, Some("bad")), 4);
   }
 }

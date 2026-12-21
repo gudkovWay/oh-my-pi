@@ -235,10 +235,17 @@ function dial(): Promise<IpcConnection> {
 function spawnDaemon(): void {
 	const spawn = resolveWorkerSpawnCmd(DAEMON_WORKER_ARG);
 	const [application, ...args] = spawn.cmd;
+	const env = filterChildShellEnv(Bun.env, getDotenvProjectDir());
+	if (process.platform === "linux") {
+		// Bound daemon native thread pools and glibc arenas; child proc units
+		// receive their caller's explicit environment via `env_clear()`.
+		env.OMP_TOKIO_WORKERS ??= "2";
+		env.MALLOC_ARENA_MAX ??= "2";
+	}
 	spawnBreakaway({
 		application,
 		args,
-		env: filterChildShellEnv(Bun.env, getDotenvProjectDir()),
+		env,
 		cwd: spawn.cwd ?? daemonDir(),
 	});
 }

@@ -128,6 +128,16 @@ pub fn spawn_raw(env: &Env, options: SpawnRawOptions) -> Result<RawChild> {
 	{
 		use std::os::unix::process::CommandExt;
 		command.process_group(0);
+		#[cfg(target_os = "linux")]
+		// SAFETY: `prctl(PR_SET_THP_DISABLE, 0, ...)` is async-signal-safe and
+		// restores default kernel THP behavior for child processes spawned by
+		// a THP-disabled daemon.
+		unsafe {
+			command.pre_exec(|| {
+				libc::prctl(libc::PR_SET_THP_DISABLE, 0, 0, 0, 0);
+				Ok(())
+			});
+		}
 	}
 	#[cfg(windows)]
 	{

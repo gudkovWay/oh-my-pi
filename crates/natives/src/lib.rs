@@ -109,6 +109,8 @@ use napi_derive::{module_init, napi};
 /// blocking native work runs elsewhere — libuv tasks (`task::blocking`), Rayon,
 /// or Tokio's separate blocking pool via `spawn_blocking` — so a handful of
 /// async workers is plenty regardless of core count.
+/// (Linux scheduler workers are capped directly in vendored `napi::tokio_runtime::create_runtime`
+/// via `OMP_TOKIO_WORKERS` / default max 4.)
 #[cfg(target_os = "windows")]
 const NAPI_TOKIO_MAX_WORKER_THREADS: usize = 4;
 /// Cap on Tokio's lazily-grown blocking pool (used by `spawn_blocking` offloads
@@ -383,6 +385,14 @@ pub fn omp_install_tokio_runtime() {
 	}
 	#[cfg(target_os = "windows")]
 	configure_rayon_pool();
+}
+
+/// Apply process-local allocator and THP tuning for long-lived daemon processes
+/// (`mallopt(M_ARENA_MAX, 2)` and `prctl(PR_SET_THP_DISABLE, 1)` on Linux).
+#[napi(js_name = "__ompConfigureDaemonMemory")]
+#[allow(clippy::missing_const_for_fn, reason = "napi macro is incompatible with const fn")]
+pub fn omp_configure_daemon_memory() {
+	memory::configure_daemon_memory();
 }
 
 #[cfg(test)]
