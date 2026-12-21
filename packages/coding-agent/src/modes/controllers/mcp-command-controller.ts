@@ -1840,9 +1840,9 @@ export class MCPCommandController {
 	 * opt-outs as startup — notably `mcp.enableProjectConfig: false`, which must
 	 * keep project `.mcp.json` servers from being started on reload.
 	 */
-	async reloadServers(): Promise<void> {
+	async reloadServers(options?: { reportErrors?: boolean }): Promise<Map<string, string>> {
 		if (!this.ctx.mcpManager) {
-			return;
+			return new Map();
 		}
 
 		// Disconnect all existing servers
@@ -1864,7 +1864,10 @@ export class MCPCommandController {
 		});
 		await this.ctx.session.refreshMCPTools(this.ctx.mcpManager.getTools());
 
-		this.#showMCPConnectionErrors(result.errors);
+		if (options?.reportErrors !== false) {
+			this.#showMCPConnectionErrors(result.errors);
+		}
+		return result.errors;
 	}
 
 	/**

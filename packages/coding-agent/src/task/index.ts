@@ -690,7 +690,10 @@ function discoverAgentsForCreate(cwd: string, extensionRoots?: EffectiveExtensio
 }
 
 /** Rescan one cwd and publish its definitions to existing and future task tools. */
-export async function refreshAgentDiscovery(cwd: string, extensionRoots?: EffectiveExtensionRoots): Promise<void> {
+export async function refreshAgentDiscovery(
+	cwd: string,
+	extensionRoots?: EffectiveExtensionRoots,
+): Promise<AgentDefinition[]> {
 	const key = discoveryCacheKey(cwd, extensionRoots);
 	discoveryMemo.delete(key);
 	const pending = discoverAgentsForCreate(cwd, extensionRoots);
@@ -698,6 +701,7 @@ export async function refreshAgentDiscovery(cwd: string, extensionRoots?: Effect
 	if (discoveryMemo.get(key) === pending) {
 		discoverySnapshots.set(key, agents);
 	}
+	return agents;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
