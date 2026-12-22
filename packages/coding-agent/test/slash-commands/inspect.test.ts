@@ -227,7 +227,7 @@ describe("/inspect builtin slash command", () => {
 			mcpManager,
 			settings,
 			showStatus,
-			editor: { setText: vi.fn(() => {}) },
+			composer: { clearDraft: vi.fn(() => {}) },
 			refreshSlashCommandState: vi.fn(async () => {}),
 			applySessionPin: vi.fn(() => {}),
 		} as never as InteractiveModeContext;

@@ -2,10 +2,13 @@ import { spawnSync } from "node:child_process";
 import type { ToolInfo } from "../extensibility/extensions/types";
 import type { MCPManager } from "../mcp/manager";
 import { isMCPToolName } from "../tools/builtin-names";
-import { stripXdUrlPrefix } from "@oh-my-pi/pi-tui/tools/xd-url";
 import { parseCommandArgs } from "../utils/command-args";
 import { commandConsumed, parseSubcommand, usage } from "./helpers/parse";
 import type { SlashCommandRuntime, SlashCommandSpec } from "./types";
+
+function stripXdUrlPrefix(name: string): string {
+	return name.toLowerCase().startsWith("xd://") ? name.slice(5) : name;
+}
 
 export type ToolSourceCategory = "runtime" | "extension" | "MCP";
 

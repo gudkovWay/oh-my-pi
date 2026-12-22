@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
+import { errorMessage } from "@oh-my-pi/pi-utils";
 import { parseCommandArgs } from "../utils/command-args";
-import { commandConsumed, errorMessage, parseSubcommand, usage } from "./helpers/parse";
+import { commandConsumed, parseSubcommand, usage } from "./helpers/parse";
 import type { SlashCommandRuntime, SlashCommandSpec } from "./types";
 
 export type CapsuleDecisionStatus = "proposed" | "owner-accepted" | "verified" | "superseded";
