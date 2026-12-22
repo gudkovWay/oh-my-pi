@@ -55,6 +55,8 @@ export interface TerminalDriverOptions extends ProcessInputOptions {
 	readonly deferShellLine?: () => boolean;
 	/** The input half (tests). Default: {@link createProcessInput}. */
 	readonly input?: (port: TerminalPort) => TerminalInput;
+	/** Running inside a shared multi-session host: never clobber process-wide terminal ownership. */
+	readonly hosted?: boolean;
 }
 
 /** The full terminal driver plus what the app and painters reach beyond the contract. */
@@ -402,7 +404,7 @@ export function createTerminalDriver(
 		try {
 			terminal.stop();
 		} finally {
-			releaseTerminal(driver);
+			if (!options.hosted) releaseTerminal(driver);
 			if (ownsProcessTerminal) {
 				output.off("error", onStdoutError);
 				process.off("SIGWINCH", refreshSize);
@@ -510,7 +512,9 @@ export function createTerminalDriver(
 			stopping = undefined;
 			running = true;
 			released = false;
-			claimTerminal(driver, restoreOwner, ownsProcessTerminal ? terminal.stdinListeners?.() : undefined);
+			if (!options.hosted) {
+				claimTerminal(driver, restoreOwner, ownsProcessTerminal ? terminal.stdinListeners?.() : undefined);
+			}
 			dead = false;
 			restoredNow = false;
 			pendingNativeClose = "";

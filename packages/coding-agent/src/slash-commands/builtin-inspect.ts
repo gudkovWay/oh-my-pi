@@ -192,9 +192,8 @@ export function buildInspectSummaryReport(runtime: SlashCommandRuntime, deps: In
 	const enabledSet = new Set(
 		typeof session.getEnabledToolNames === "function" ? session.getEnabledToolNames() : [...activeSet],
 	);
-	const mountedSet = new Set(
-		typeof session.getMountedXdevToolNames === "function" ? session.getMountedXdevToolNames() : [],
-	);
+	const mountedGetter = (session as { getMountedXdevToolNames?: () => string[] }).getMountedXdevToolNames;
+	const mountedSet = new Set(typeof mountedGetter === "function" ? mountedGetter.call(session) : []);
 
 	const grouped: Record<ToolSourceCategory, { active: string[]; discoverable: string[]; inactive: string[] }> = {
 		runtime: { active: [], discoverable: [], inactive: [] },
@@ -299,9 +298,8 @@ export function explainToolAccess(toolQuery: string, runtime: SlashCommandRuntim
 	const enabledSet = new Set(
 		typeof session.getEnabledToolNames === "function" ? session.getEnabledToolNames() : [...activeSet],
 	);
-	const mountedSet = new Set(
-		typeof session.getMountedXdevToolNames === "function" ? session.getMountedXdevToolNames() : [],
-	);
+	const mountedGetter = (session as { getMountedXdevToolNames?: () => string[] }).getMountedXdevToolNames;
+	const mountedSet = new Set(typeof mountedGetter === "function" ? mountedGetter.call(session) : []);
 
 	const mcpManager = runtime.mcpManager;
 	const mcpServerName = info?.mcpServerName ?? matchMcpServerForTool(bareName, mcpManager);

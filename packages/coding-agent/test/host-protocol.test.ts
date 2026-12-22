@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import type { StreamSink } from "@oh-my-pi/pi-tui/driver/output/sink";
 import { getBlob, registerBlob, registerBlobLoader, releaseBlob } from "@oh-my-pi/pi-tui/native/blobs";
 import {
 	encodeCloseFrame,
@@ -59,7 +60,7 @@ describe("SocketTerminalBridge & native blob durability", () => {
 			end: () => {},
 		});
 		const bridge = new SocketTerminalBridge(fakeSocket as any, 80, 24, { TERM: "xterm-256color" });
-		const sink = bridge.driverOptions.sink!;
+		const sink = bridge.driverOptions.sink as StreamSink;
 		// Create backlog > LOW_WATERMARK_BYTES (32 KiB)
 		sink.write("x".repeat(40 * 1024));
 		let calls = 0;
@@ -76,7 +77,7 @@ describe("SocketTerminalBridge & native blob durability", () => {
 		// Early input before stdin listener attaches is buffered and delivered in order.
 		bridge.pushInput(Buffer.from("abc", "utf8"));
 		const chunks: string[] = [];
-		bridge.driverOptions.stdin!.on("data", (buf: Buffer) => chunks.push(buf.toString("utf8")));
+		bridge.driverOptions.stdin!.on("data", chunk => chunks.push(typeof chunk === "string" ? chunk : chunk.toString("utf8")));
 		expect(chunks).toEqual(["abc"]);
 	});
 
@@ -161,7 +162,7 @@ describe("SocketTerminalBridge & native blob durability", () => {
 		if (!res.ok) return;
 		const sessionArgs = await resolveHostedSessionArgs(res.launch.parsed, res.launch.cwd);
 		expect(sessionArgs.modelPattern).toBe("openai-codex/gpt-6.3-astra");
-		expect(sessionArgs.thinkingLevel).toBe("high");
+		expect(String(sessionArgs.thinkingLevel)).toBe("high");
 		expect(sessionArgs.openAIServiceTier).toBeNull();
 		expect(sessionArgs.appendSystemPrompt).toBe(ternPrompt);
 		expect(sessionArgs.suppressAutoPrewalk).toBe(true);
