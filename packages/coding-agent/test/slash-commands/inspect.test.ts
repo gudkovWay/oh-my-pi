@@ -220,6 +220,7 @@ describe("/inspect builtin slash command", () => {
 
 	test("dispatches /inspect explain through builtin registry TUI adapter", async () => {
 		const { session, sessionManager, mcpManager, settings } = createFakeRuntime();
+		Object.assign(session as unknown as Record<string, unknown>, { sessionManager, settings });
 		const showStatus = vi.fn((_text: string) => {});
 		const ctx = {
 			session,
