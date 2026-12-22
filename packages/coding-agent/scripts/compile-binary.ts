@@ -36,6 +36,8 @@ export interface CodingAgentCompileOptions {
 	readonly executablePath?: string;
 	/** Match release builds that minify identifiers while retaining names. */
 	readonly minifyIdentifiers?: boolean;
+	/** Enable Bun's `--smol` lower-memory GC policy in compiled standalone binaries (default: true). */
+	readonly smol?: boolean;
 	/** Disable Bun's built-in Darwin signing before the caller re-signs. */
 	readonly skipBuiltinCodesign?: boolean;
 }
@@ -86,6 +88,8 @@ export async function compileCodingAgent(options: CodingAgentCompileOptions): Pr
 			// each source path so same-named modules in different directories never collide.
 			naming: { chunk: "chunks/[dir]/[name]-[hash].[ext]" },
 			minify: {
+				whitespace: true,
+				syntax: true,
 				identifiers: options.minifyIdentifiers ?? false,
 				keepNames: true,
 			},
@@ -93,7 +97,7 @@ export async function compileCodingAgent(options: CodingAgentCompileOptions): Pr
 			compile: {
 				// Bun's process-wide fetch User-Agent default. Any explicit
 				// provider fingerprint (Anthropic/Codex OAuth) still wins.
-				execArgv: [`--user-agent=${USER_AGENT}`],
+				execArgv: [...(options.smol !== false ? ["--smol"] : []), `--user-agent=${USER_AGENT}`],
 				...(options.executablePath
 					? { executablePath: options.executablePath }
 					: options.target
